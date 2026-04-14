@@ -1,26 +1,62 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: #fbf8fb;
+  --color-foreground: #1b1b1d;
+  --font-sans: var(--font-plus-jakarta);
+  --font-headline: var(--font-lexend);
+
+  --color-surface: #fbf8fb;
+  --color-on-surface: #1b1b1d;
+  --color-on-surface-variant: #45464d;
+  --color-secondary: #873da6;
+  --color-secondary-container: #de8ffd;
+  --color-on-secondary-container: #661a86;
+  --color-primary: #000104;
+  --color-on-primary: #ffffff;
+  --color-surface-container: #f0edef;
+  --color-surface-container-low: #f6f3f5;
+  --color-surface-container-highest: #e4e2e4;
+  --color-outline-variant: #c6c6ce;
+  --color-outline: #76777e;
+  --color-tertiary-container: #380039;
+  --color-primary-fixed-dim: #bdc6e5;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.hero-gradient-journey {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(27, 27, 29, 0.4) 100%
+  );
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+.material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  font-size: 24px;
+}
+
+.timeline-line {
+  background: repeating-linear-gradient(
+    to bottom,
+    #76777e 0,
+    #76777e 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+.mystery-blur {
+  filter: blur(40px) brightness(0.85);
+  transform: scale(1.1);
+}
+
+.glass-panel {
+  background: rgba(251, 248, 251, 0.7);
+  backdrop-filter: blur(20px);
 }
