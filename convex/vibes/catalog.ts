@@ -1,5 +1,26 @@
 /** Shared vibe metadata + US destination pools for blind-box matching. */
 
+/**
+ * Canonical trip experience definitions for AI prompts (Gemini / Duffel design).
+ * Use these instead of marketing titles (`VIBE_UI.title`) so models optimize for intent, not labels.
+ */
+export const VIBE_TRIP_DEFINITION: Record<
+  VibeId,
+  string
+> = {
+  escape_grid: `The traveler wants to leave dense urban life and "the grid" behind. Optimize for remote nature, wilderness access, quiet landscapes, and low-stimulus settings—forests, mountains, high desert, or rugged coasts. Favor cabins, lodges, trailheads, dark skies, and unplugged pacing over nightlife or shopping. The trip should feel restorative through nature immersion, not through spa luxury unless it is secondary to outdoor access.`,
+
+  vibe_awakening: `The traveler wants high-sensory urban energy: late nights, live music or performance, creative dining, cocktail or wine culture, and walkable neighborhoods with variety. Optimize for cities with strong arts, food scenes, and after-dark life—not sleepy towns or purely resort bubbles. Pacing can be social and stimulating; include room for spontaneous exploration and "city pulse" experiences.`,
+
+  heritage_hunt: `The traveler is drawn to history, craft, and place-specific culture: old quarters, museums, architecture, artisan shops, and stories embedded in streets. Optimize for destinations where heritage is legible—historic cores, colonial or premodern layers, local traditions—over generic glass skylines. Prefer thoughtful wandering, small-scale retail, and cultural depth over pure beach or club scenes.`,
+
+  great_do_nothing: `The traveler wants deliberate slowness and restoration: long unscheduled hours, spa or thermal baths, pool or ocean calm, soft luxury, and minimal agenda. Optimize for resorts, boutique stays, warm climates or serene water settings where the point is rest—not sightseeing marathons. Avoid packing the day; emphasize ease, comfort, and unhurried meals.`,
+};
+
+export function vibeTripDefinitionFor(vibe: VibeId): string {
+  return VIBE_TRIP_DEFINITION[vibe];
+}
+
 export type VibeId =
   | "escape_grid"
   | "vibe_awakening"

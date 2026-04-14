@@ -36,6 +36,15 @@ body {
   color: var(--color-foreground);
 }
 
+html.lang-zh body {
+  font-family: var(--font-noto-sc), var(--font-plus-jakarta), "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+html.lang-zh .font-headline {
+  font-family: var(--font-lexend), var(--font-noto-sc), "PingFang SC", sans-serif;
+}
+
 .material-symbols-outlined {
   font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
   font-size: 24px;

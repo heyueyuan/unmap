@@ -7,7 +7,9 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 import { VibeShell } from "@/components/layout/VibeShell";
 import type { VibeId } from "@/convex/vibes/catalog";
-import { DESTINATION_POOLS, VIBE_UI } from "@/convex/vibes/catalog";
+import { DESTINATION_POOLS, VIBE_UI, vibeTripDefinitionFor } from "@/convex/vibes/catalog";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { EXCLUSION_PRESETS, SPECIAL_PRESETS } from "@/lib/i18n/planPresets";
 
 const VIBE_LIST: VibeId[] = [
   "escape_grid",
@@ -15,9 +17,6 @@ const VIBE_LIST: VibeId[] = [
   "heritage_hunt",
   "great_do_nothing",
 ];
-
-const SPECIAL_PRESETS = ["No Red Meat", "Quiet Zones Only", "High Speed WiFi"] as const;
-const EXCLUSION_PRESETS = ["No ski / mountain-only", "No Vegas-style party strips", "No extreme heat"] as const;
 
 function defaultWeekendDates() {
   const d = new Date();
@@ -53,7 +52,17 @@ function sampleFlightRows(vibe: VibeId) {
   }));
 }
 
+export type ClientBriefPlan = {
+  trip_title: string;
+  trip_rationale: string;
+  destination_iata: string;
+  destination_city: string;
+  destination_country: string;
+  highlights: string[];
+};
+
 export default function PlanPage() {
+  const { t, locale } = useI18n();
   const router = useRouter();
   const params = useSearchParams();
   const initialVibe = (params.get("vibe") as VibeId | null) ?? "escape_grid";
@@ -76,6 +85,9 @@ export default function PlanPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [aiBriefPlan, setAiBriefPlan] = useState<ClientBriefPlan | null>(null);
+  const [aiProposalLoading, setAiProposalLoading] = useState(false);
+  const [useAiProposal, setUseAiProposal] = useState(false);
 
   const createTrip = useMutation(api.trips.createTrip);
   const planTrip = useAction(api.trips.planTrip);
@@ -99,7 +111,7 @@ export default function PlanPage() {
 
   const requestLocation = useCallback(() => {
     if (typeof window === "undefined" || !navigator.geolocation) {
-      setGeoHint("Location not supported in this browser.");
+      setGeoHint(t("plan.geoNoBrowser"));
       return;
     }
     setGeoLoading(true);
@@ -114,21 +126,58 @@ export default function PlanPage() {
           const j = (await r.json()) as { city?: string; locality?: string };
           const city = j.city || j.locality || "Your area";
           setOriginLabel(`${city} (near you)`);
-          setGeoHint("Approximate area set — confirm your departure airport code.");
+          setGeoHint(t("plan.geoApprox"));
         } catch {
           setOriginLabel(`Near ${latitude.toFixed(2)}, ${longitude.toFixed(2)}`);
-          setGeoHint("Could not resolve city name — enter IATA manually.");
+          setGeoHint(t("plan.geoManual"));
         } finally {
           setGeoLoading(false);
         }
       },
       () => {
         setGeoLoading(false);
-        setGeoHint("We couldn’t read location — enter airport manually.");
+        setGeoHint(t("plan.geoDenied"));
       },
       { enableHighAccuracy: true, timeout: 12_000 },
     );
-  }, []);
+  }, [t]);
+
+  async function fetchAiProposal() {
+    setAiProposalLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/trip/propose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originIata: origin.trim().toUpperCase(),
+          originLabel: originLabel.trim(),
+          departureDate,
+          returnDate,
+          budgetUsd: Number(budgetUsd),
+          vibeTripDefinition: vibeTripDefinitionFor(vibe),
+          dietaryNotes: dietary.trim() || undefined,
+          specialChips: special,
+          exclusions,
+          creditCards: creditCards.trim() || undefined,
+          locale,
+        }),
+      });
+      const data = (await res.json()) as { briefPlan?: ClientBriefPlan; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error ?? "AI proposal failed");
+      }
+      if (!data.briefPlan) {
+        throw new Error("No brief plan in response");
+      }
+      setAiBriefPlan(data.briefPlan);
+      setUseAiProposal(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "AI proposal failed");
+    } finally {
+      setAiProposalLoading(false);
+    }
+  }
 
   async function runGeminiAndPlan(tripId: Id<"trips">) {
     try {
@@ -138,9 +187,10 @@ export default function PlanPage() {
         body: JSON.stringify({
           originCity: originLabel.trim() || origin.trim(),
           originAirport: origin.trim().toUpperCase(),
-          vibeLabel: VIBE_UI[vibe].title,
+          vibeTripDefinition: vibeTripDefinitionFor(vibe),
           flightApiData: sampleFlightRows(vibe),
           creditCards: creditCards.trim() || undefined,
+          locale,
         }),
       });
       const data = (await res.json()) as { geminiTeaser?: Record<string, string> };
@@ -165,15 +215,7 @@ export default function PlanPage() {
   /** Never use native form submit — it can fire from Enter before step 3 is reviewed. */
   async function finalizeTrip() {
     if (step !== 3) {
-      setError("Use Continue until step 3, then review special needs & exclusions.");
-      return;
-    }
-    const hasSpecialStepInput =
-      dietary.trim().length > 0 || special.length > 0 || exclusions.length > 0;
-    if (!hasSpecialStepInput) {
-      setError(
-        "Add a dietary note, pick at least one quick chip or exclusion, or type “none” in the notes box if you have no restrictions.",
-      );
+      setError(t("plan.finalizeErrStep"));
       return;
     }
 
@@ -200,6 +242,8 @@ export default function PlanPage() {
         specialChips: special.length ? special : undefined,
         exclusions: exclusions.length ? exclusions : undefined,
         creditCards: creditCards.trim() || undefined,
+        briefPlan: useAiProposal && aiBriefPlan ? aiBriefPlan : undefined,
+        contentLocale: locale,
       });
 
       await runGeminiAndPlan(tripId);
@@ -212,7 +256,9 @@ export default function PlanPage() {
   }
 
   const progress = step / 3;
-  const stepLabel = `Step ${step} of 3`;
+  const stepLabel = t("plan.stepOf", { n: String(step) });
+  const specialList = SPECIAL_PRESETS[locale];
+  const exclusionList = EXCLUSION_PRESETS[locale];
 
   return (
     <VibeShell>
@@ -233,16 +279,15 @@ export default function PlanPage() {
           <section className="relative mb-12 text-center md:text-left">
             <div className="absolute -left-6 -top-6 -z-10 hidden h-24 w-24 animate-pulse rounded-[42%_58%_70%_30%/45%_45%_55%_55%] bg-secondary/5 md:block" />
             <span className="mb-3 block font-headline text-xs font-bold uppercase tracking-[0.2em] text-secondary">
-              Let&apos;s plan your escape
+              {t("plan.kicker")}
             </span>
             <h1 className="mb-6 font-headline text-4xl font-extrabold leading-[1.1] tracking-tight text-on-surface md:text-[3.25rem]">
-              {step === 1 && "Tell us where it starts."}
-              {step === 2 && "Set your spend ceiling."}
-              {step === 3 && "Dial in needs & exclusions."}
+              {step === 1 && t("plan.step1Head")}
+              {step === 2 && t("plan.step2Head")}
+              {step === 3 && t("plan.step3Head")}
             </h1>
             <p className="mx-auto max-w-md text-lg leading-relaxed text-on-surface-variant md:mx-0">
-              I&apos;m your mystery guide — three quick steps, then we generate your asymmetric preview on the Mystery
-              page.
+              {t("plan.guideIntro")}
             </p>
           </section>
 
@@ -269,11 +314,11 @@ export default function PlanPage() {
                       <div className="flex h-12 w-12 items-center justify-center rounded-[42%_58%_70%_30%/45%_45%_55%_55%] bg-secondary-container">
                         <span className="material-symbols-outlined text-on-secondary-container">location_on</span>
                       </div>
-                      <label className="font-headline text-lg font-bold">Where are we picking you up?</label>
+                      <label className="font-headline text-lg font-bold">{t("plan.wherePick")}</label>
                     </div>
                   </div>
                   <label className="flex flex-col gap-2">
-                    <span className="text-sm font-semibold text-on-surface">Vibe</span>
+                    <span className="text-sm font-semibold text-on-surface">{t("plan.vibe")}</span>
                     <select
                       value={vibe}
                       onChange={(e) => setVibe(e.target.value as VibeId)}
@@ -281,14 +326,14 @@ export default function PlanPage() {
                     >
                       {VIBE_LIST.map((id) => (
                         <option key={id} value={id}>
-                          {VIBE_UI[id].title}
+                          {t(`vibes.${id}.title`)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
                     <label className="flex flex-1 flex-col gap-2">
-                      <span className="text-sm font-semibold text-on-surface">Departure airport (IATA)</span>
+                      <span className="text-sm font-semibold text-on-surface">{t("plan.departIata")}</span>
                       <input
                         required
                         value={origin}
@@ -304,19 +349,17 @@ export default function PlanPage() {
                       disabled={geoLoading}
                       className="rounded-2xl border border-outline-variant bg-white px-4 py-3 font-headline text-sm font-bold text-secondary hover:bg-secondary/5 disabled:opacity-60"
                     >
-                      {geoLoading ? "Locating…" : "Use location"}
+                      {geoLoading ? t("plan.locating") : t("plan.useLocation")}
                     </button>
                   </div>
                   <input
                     value={originLabel}
                     onChange={(e) => setOriginLabel(e.target.value)}
-                    placeholder="City label (e.g. San Francisco (SFO))"
+                    placeholder={t("plan.cityPlaceholder")}
                     className="w-full rounded-2xl border-2 border-transparent bg-surface-container-lowest px-6 py-4 text-lg outline-none transition-all focus:border-secondary"
                   />
                   {geoHint ? <p className="text-xs text-secondary">{geoHint}</p> : null}
-                  <p className="px-2 text-xs italic text-on-surface-variant/70">
-                    We use this to rank local flight options — IATA is required for pricing.
-                  </p>
+                  <p className="px-2 text-xs italic text-on-surface-variant/70">{t("plan.iataHint")}</p>
                 </div>
 
                 <div className="flex flex-col gap-5 rounded-3xl border border-white/50 bg-surface-container-low p-8 shadow-sm">
@@ -324,7 +367,7 @@ export default function PlanPage() {
                     <div className="flex h-12 w-12 items-center justify-center rounded-[42%_58%_70%_30%/45%_45%_55%_55%] bg-secondary-container">
                       <span className="material-symbols-outlined text-on-secondary-container">calendar_today</span>
                     </div>
-                    <label className="font-headline text-lg font-bold">When can you slip away?</label>
+                    <label className="font-headline text-lg font-bold">{t("plan.whenSlip")}</label>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -336,7 +379,7 @@ export default function PlanPage() {
                           : "border border-outline-variant/40 bg-white text-on-surface"
                       }`}
                     >
-                      Fixed range
+                      {t("plan.fixedRange")}
                     </button>
                     <button
                       type="button"
@@ -347,12 +390,12 @@ export default function PlanPage() {
                           : "border border-outline-variant/40 bg-white text-on-surface"
                       }`}
                     >
-                      Flexible (we optimize ± a few days)
+                      {t("plan.flexible")}
                     </button>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="flex flex-col gap-2">
-                      <span className="text-sm font-semibold text-on-surface">Depart</span>
+                      <span className="text-sm font-semibold text-on-surface">{t("plan.depart")}</span>
                       <input
                         required
                         type="date"
@@ -363,7 +406,7 @@ export default function PlanPage() {
                       />
                     </label>
                     <label className="flex flex-col gap-2">
-                      <span className="text-sm font-semibold text-on-surface">Return</span>
+                      <span className="text-sm font-semibold text-on-surface">{t("plan.ret")}</span>
                       <input
                         required
                         type="date"
@@ -375,10 +418,7 @@ export default function PlanPage() {
                     </label>
                   </div>
                   {dateMode === "flexible" ? (
-                    <p className="text-xs text-on-surface-variant">
-                      We anchored a long weekend a couple weeks out — Duffel search still uses these exact ISO dates as
-                      the center window (± flexibility can be layered next).
-                    </p>
+                    <p className="text-xs text-on-surface-variant">{t("plan.flexNote")}</p>
                   ) : null}
                 </div>
               </>
@@ -390,7 +430,7 @@ export default function PlanPage() {
                   <div className="flex h-12 w-12 items-center justify-center rounded-[42%_58%_70%_30%/45%_45%_55%_55%] bg-secondary-container">
                     <span className="material-symbols-outlined text-on-secondary-container">account_balance_wallet</span>
                   </div>
-                  <label className="font-headline text-lg font-bold">Max spend?</label>
+                  <label className="font-headline text-lg font-bold">{t("plan.maxSpend")}</label>
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-black text-on-surface">$</span>
@@ -403,18 +443,18 @@ export default function PlanPage() {
                     onChange={(e) => setBudgetUsd(Number(e.target.value))}
                     className="w-28 border-b-2 border-outline-variant bg-transparent p-0 text-3xl font-black text-on-surface outline-none focus:border-secondary"
                   />
-                  <span className="text-sm font-medium text-on-surface-variant">/ person (trip ceiling)</span>
+                  <span className="text-sm font-medium text-on-surface-variant">{t("plan.perPerson")}</span>
                 </div>
                 <label className="flex flex-col gap-2">
-                  <span className="text-sm font-semibold text-on-surface">Credit cards (optional)</span>
+                  <span className="text-sm font-semibold text-on-surface">{t("plan.creditOptional")}</span>
                   <input
                     value={creditCards}
                     onChange={(e) => setCreditCards(e.target.value)}
-                    placeholder="e.g. Chase Sapphire Reserve, Amex Platinum"
+                    placeholder={t("plan.creditPlaceholder")}
                     className="rounded-2xl border border-outline-variant bg-surface-container-lowest px-4 py-3 outline-none focus:border-secondary"
                   />
                 </label>
-                <p className="text-[10px] text-slate-400">Includes flights & stays — teaser copy may reference perks.</p>
+                <p className="text-[10px] text-slate-400">{t("plan.creditFoot")}</p>
               </div>
             ) : null}
 
@@ -425,18 +465,19 @@ export default function PlanPage() {
                     <div className="flex h-12 w-12 items-center justify-center rounded-[42%_58%_70%_30%/45%_45%_55%_55%] bg-secondary-container">
                       <span className="material-symbols-outlined text-on-secondary-container">favorite</span>
                     </div>
-                    <label className="font-headline text-lg font-bold">Special needs & dietary notes</label>
+                    <label className="font-headline text-lg font-bold">{t("plan.specialNeeds")}</label>
                   </div>
+                  <p className="mb-3 text-sm text-on-surface-variant">{t("plan.specialIntro")}</p>
                   <textarea
                     value={dietary}
                     onChange={(e) => setDietary(e.target.value)}
-                    placeholder="Freeform notes — allergies, mobility, anything else."
+                    placeholder={t("plan.dietaryPlaceholder")}
                     rows={3}
                     className="mb-6 w-full rounded-2xl border border-outline-variant bg-surface-container-lowest px-4 py-3 outline-none focus:border-secondary"
                   />
-                  <p className="mb-3 font-headline text-sm font-bold text-on-surface">Quick chips</p>
+                  <p className="mb-3 font-headline text-sm font-bold text-on-surface">{t("plan.quickChips")}</p>
                   <div className="mb-8 flex flex-wrap gap-3">
-                    {SPECIAL_PRESETS.map((s) => (
+                    {specialList.map((s) => (
                       <button
                         key={s}
                         type="button"
@@ -451,9 +492,9 @@ export default function PlanPage() {
                       </button>
                     ))}
                   </div>
-                  <p className="mb-3 font-headline text-sm font-bold text-on-surface">Blind box exclusions</p>
+                  <p className="mb-3 font-headline text-sm font-bold text-on-surface">{t("plan.exclusions")}</p>
                   <div className="flex flex-wrap gap-3">
-                    {EXCLUSION_PRESETS.map((s) => (
+                    {exclusionList.map((s) => (
                       <button
                         key={s}
                         type="button"
@@ -470,6 +511,45 @@ export default function PlanPage() {
                   </div>
                 </div>
 
+                <div className="rounded-3xl border border-secondary/25 bg-white/80 p-6 shadow-sm">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-headline text-xs font-bold uppercase tracking-widest text-secondary">
+                        {t("plan.aiProposal")}
+                      </p>
+                      <p className="mt-1 text-sm text-on-surface-variant">{t("plan.aiProposalBody")}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={aiProposalLoading}
+                      onClick={() => void fetchAiProposal()}
+                      className="shrink-0 rounded-full border-2 border-secondary bg-secondary/10 px-5 py-2.5 font-headline text-sm font-bold text-secondary transition hover:bg-secondary/15 disabled:opacity-50"
+                    >
+                      {aiProposalLoading ? t("plan.generating") : t("plan.suggestDest")}
+                    </button>
+                  </div>
+                  {aiBriefPlan ? (
+                    <div className="mt-5 space-y-3 rounded-2xl bg-surface-container-low p-5">
+                      <p className="font-headline text-lg font-black text-on-surface">{aiBriefPlan.trip_title}</p>
+                      <p className="text-sm leading-relaxed text-on-surface-variant">{aiBriefPlan.trip_rationale}</p>
+                      <ul className="list-inside list-disc space-y-1 text-sm text-on-surface">
+                        {aiBriefPlan.highlights.map((h) => (
+                          <li key={h}>{h}</li>
+                        ))}
+                      </ul>
+                      <label className="flex cursor-pointer items-start gap-3 pt-2">
+                        <input
+                          type="checkbox"
+                          checked={useAiProposal}
+                          onChange={(e) => setUseAiProposal(e.target.checked)}
+                          className="mt-1 h-4 w-4 rounded border-secondary text-secondary"
+                        />
+                        <span className="text-sm text-on-surface">{t("plan.useAiCheck")}</span>
+                      </label>
+                    </div>
+                  ) : null}
+                </div>
+
                 <div className="relative flex min-h-[220px] flex-col justify-end overflow-hidden rounded-3xl bg-primary p-8 shadow-xl">
                   <img
                     alt=""
@@ -478,10 +558,8 @@ export default function PlanPage() {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-primary via-primary/20 to-transparent" />
                   <div className="relative z-10">
-                    <h4 className="mb-2 font-headline text-3xl font-bold text-white">Trust the journey.</h4>
-                    <p className="max-w-xs text-sm italic text-slate-400">
-                      “Adventure is worthwhile in itself.” – Amelia Earhart
-                    </p>
+                    <h4 className="mb-2 font-headline text-3xl font-bold text-white">{t("plan.trustTitle")}</h4>
+                    <p className="max-w-xs text-sm italic text-slate-400">{t("plan.trustQuote")}</p>
                   </div>
                 </div>
               </>
@@ -498,7 +576,7 @@ export default function PlanPage() {
                   onClick={() => setStep((s) => Math.max(1, s - 1))}
                   className="rounded-full border border-outline-variant px-8 py-4 font-headline font-bold text-on-surface hover:bg-white"
                 >
-                  Back
+                  {t("plan.back")}
                 </button>
               ) : (
                 <span />
@@ -509,7 +587,7 @@ export default function PlanPage() {
                   onClick={() => setStep((s) => Math.min(3, s + 1))}
                   className="rounded-full bg-primary px-8 py-4 font-headline font-black text-on-primary shadow-lg hover:bg-primary/90"
                 >
-                  Continue
+                  {t("plan.continue")}
                 </button>
               ) : (
                 <button
@@ -518,14 +596,12 @@ export default function PlanPage() {
                   onClick={() => void finalizeTrip()}
                   className="flex w-full items-center justify-center gap-3 rounded-full bg-primary py-6 font-headline text-xl font-black tracking-tight text-on-primary shadow-[0_20px_40px_rgba(0,0,0,0.15)] transition hover:bg-primary/90 disabled:opacity-60 sm:w-auto sm:px-12"
                 >
-                  {loading ? "Building…" : "Find My Mystery"}
+                  {loading ? t("plan.building") : t("plan.findMystery")}
                   <span className="material-symbols-outlined">auto_awesome</span>
                 </button>
               )}
             </div>
-            <p className="text-center text-sm text-on-surface-variant/60">
-              Ready to be surprised? We&apos;ll show the asymmetric teaser on the next screen.
-            </p>
+            <p className="text-center text-sm text-on-surface-variant/60">{t("plan.footerHint")}</p>
           </form>
         </div>
       </main>

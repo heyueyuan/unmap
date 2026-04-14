@@ -14,12 +14,17 @@ import { quoteRoundTripDuffel } from "./duffelRest";
 import { buildItinerary } from "./itinerary";
 import { buildRevealExperience } from "./revealBuild";
 import { DEMO_GEMINI_TEASER, DEMO_REVEAL_EXPERIENCE } from "./demoReveal";
+import { coordsOrFallback } from "./airportCoords";
 import {
+  briefPlanValidator,
+  duffelBookingValidator,
   fuzzyPlanValidator,
   geminiTeaserValidator,
   itineraryValidator,
   revealExperienceValidator,
 } from "./tripValidators";
+
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 
 function revealAtMs(departureDate: string): number {
   const d = new Date(`${departureDate}T14:00:00.000Z`);
@@ -53,12 +58,18 @@ export const createTrip = mutation({
     specialChips: v.optional(v.array(v.string())),
     exclusions: v.optional(v.array(v.string())),
     creditCards: v.optional(v.string()),
+    /** When set, planTrip uses this destination; detailed itinerary is queued for batch/sync AI. */
+    briefPlan: v.optional(briefPlanValidator),
+    contentLocale: v.optional(v.union(v.literal("zh"), v.literal("en"))),
   },
   handler: async (ctx, args) => {
     const id = await ctx.auth.getUserIdentity();
     if (!id) throw new Error("Not authenticated");
 
-    return await ctx.db.insert("trips", {
+    const now = Date.now();
+    const hasBrief = args.briefPlan != null;
+
+    const tripId = await ctx.db.insert("trips", {
       userId: id.subject,
       vibe: args.vibe,
       originIata: args.originIata.toUpperCase(),
@@ -68,12 +79,67 @@ export const createTrip = mutation({
       dietaryNotes: args.dietaryNotes,
       dateMode: args.dateMode,
       originLabel: args.originLabel,
+      contentLocale: args.contentLocale,
       specialChips: args.specialChips,
       exclusions: args.exclusions,
       creditCards: args.creditCards,
       status: "planning",
       revealAt: revealAtMs(args.departureDate),
+      briefPlan: args.briefPlan,
+      proposalConfirmedAt: hasBrief ? now : undefined,
+      detailUnlockAt: hasBrief ? now + THREE_DAYS_MS : undefined,
+      aiDetailStatus: hasBrief ? "queued" : "none",
+      paymentStatus: "unpaid",
     });
+
+    if (hasBrief) {
+      await ctx.db.insert("ai_detail_jobs", {
+        tripId,
+        userId: id.subject,
+        status: "queued",
+      });
+    }
+
+    return tripId;
+  },
+});
+
+/** Marks the preview checkout as complete (demo: no real charge). */
+export const markCheckoutPaid = mutation({
+  args: { tripId: v.id("trips") },
+  handler: async (ctx, { tripId }) => {
+    const id = await ctx.auth.getUserIdentity();
+    if (!id) throw new Error("Not authenticated");
+
+    const trip = await ctx.db.get(tripId);
+    if (!trip || trip.userId !== id.subject) throw new Error("Trip not found");
+
+    const paidAt = Date.now();
+    await ctx.db.patch(tripId, {
+      paymentStatus: "paid",
+      paymentCompletedAt: paidAt,
+      ...(trip.briefPlan != null ? { detailUnlockAt: paidAt + THREE_DAYS_MS } : {}),
+    });
+    return { ok: true as const };
+  },
+});
+
+export const patchDuffelBookingInternal = internalMutation({
+  args: {
+    tripId: v.id("trips"),
+    booking: v.optional(duffelBookingValidator),
+    error: v.optional(v.string()),
+    clearError: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { tripId, booking, error, clearError }) => {
+    if (booking) {
+      await ctx.db.patch(tripId, { duffelBooking: booking });
+    }
+    if (clearError) {
+      await ctx.db.patch(tripId, { duffelBookingError: undefined });
+    } else if (error !== undefined) {
+      await ctx.db.patch(tripId, { duffelBookingError: error });
+    }
   },
 });
 
@@ -138,6 +204,7 @@ export const unlockDemoTrip = mutation({
       itinerary,
       geminiTeaser: DEMO_GEMINI_TEASER,
       revealExperience: DEMO_REVEAL_EXPERIENCE,
+      paymentStatus: "unpaid",
     });
 
     return { tripId };
@@ -201,22 +268,44 @@ export const planTrip = action({
       return { ok: true as const };
     }
 
-    let dest = pickDestination(trip.vibe as VibeId);
-    let guard = 0;
-    while (
-      dest.iata.toUpperCase() === trip.originIata.toUpperCase() &&
-      guard < 12
-    ) {
-      dest = pickDestination(trip.vibe as VibeId);
-      guard++;
-    }
+    type Dest = {
+      iata: string;
+      displayName: string;
+      lat: number;
+      lon: number;
+    };
 
-    const pool = DESTINATION_POOLS[trip.vibe as VibeId];
-    const fallback = pool.find(
-      (p) => p.iata.toUpperCase() !== trip.originIata.toUpperCase(),
-    );
-    if (dest.iata.toUpperCase() === trip.originIata.toUpperCase() && fallback) {
-      dest = fallback;
+    let dest: Dest;
+
+    if (trip.briefPlan) {
+      const bp = trip.briefPlan;
+      const iata = bp.destination_iata.toUpperCase();
+      const coords = coordsOrFallback(iata);
+      dest = {
+        iata,
+        displayName: `${bp.destination_city}, ${bp.destination_country}`,
+        lat: coords.lat,
+        lon: coords.lon,
+      };
+    } else {
+      let picked = pickDestination(trip.vibe as VibeId);
+      let guard = 0;
+      while (
+        picked.iata.toUpperCase() === trip.originIata.toUpperCase() &&
+        guard < 12
+      ) {
+        picked = pickDestination(trip.vibe as VibeId);
+        guard++;
+      }
+
+      const pool = DESTINATION_POOLS[trip.vibe as VibeId];
+      const fallback = pool.find(
+        (p) => p.iata.toUpperCase() !== trip.originIata.toUpperCase(),
+      );
+      if (picked.iata.toUpperCase() === trip.originIata.toUpperCase() && fallback) {
+        picked = fallback;
+      }
+      dest = picked;
     }
 
     const forecast = await fetchDayForecast(
@@ -298,12 +387,19 @@ export const getTrip = query({
     const unveiled = Date.now() >= revealAt;
 
     if (!unveiled) {
+      const detailUnlockAt = trip.detailUnlockAt;
+      const canReadDetail =
+        detailUnlockAt != null &&
+        Date.now() >= detailUnlockAt &&
+        trip.aiDetailedPlan != null;
+
       return {
         _id: trip._id,
         status: trip.status,
         vibe: trip.vibe,
         originIata: trip.originIata,
         originLabel: trip.originLabel,
+        contentLocale: trip.contentLocale,
         dateMode: trip.dateMode,
         specialChips: trip.specialChips,
         exclusions: trip.exclusions,
@@ -315,6 +411,15 @@ export const getTrip = query({
         revealAt,
         fuzzyPlan: trip.fuzzyPlan,
         geminiTeaser: trip.geminiTeaser,
+        briefPlan: trip.briefPlan,
+        proposalConfirmedAt: trip.proposalConfirmedAt,
+        detailUnlockAt: trip.detailUnlockAt,
+        aiDetailStatus: trip.aiDetailStatus,
+        aiDetailedPlan: canReadDetail ? trip.aiDetailedPlan : undefined,
+        paymentStatus: trip.paymentStatus,
+        paymentCompletedAt: trip.paymentCompletedAt,
+        duffelBooking: trip.duffelBooking,
+        duffelBookingError: trip.duffelBookingError,
         unveiled: false as const,
       };
     }

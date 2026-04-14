@@ -2,25 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { SignInButton, UserButton, useAuth } from "@clerk/nextjs";
-
-/** Primary app chrome: home (vibe grid) ↔ design plan wizard. Journey unlocks later in the flow. */
-const TOP_NAV = [
-  {
-    href: "/",
-    label: "Home",
-    shortLabel: "Home",
-    icon: "home",
-    match: (p: string) => p === "/",
-  },
-  {
-    href: "/plan",
-    label: "Design plan",
-    shortLabel: "Plan",
-    icon: "edit_calendar",
-    match: (p: string) => p === "/plan" || p.startsWith("/plan/"),
-  },
-] as const;
+import { SignInButton, useAuth } from "@clerk/nextjs";
+import { UserAccountMenu } from "@/components/layout/UserAccountMenu";
+import { LanguageToggle } from "@/components/layout/LanguageToggle";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 
 function DesktopNavLink({
   href,
@@ -57,6 +42,31 @@ export function VibeShell({
 }) {
   const { isSignedIn, isLoaded } = useAuth();
   const pathname = usePathname() || "/";
+  const { t } = useI18n();
+
+  const topNav = [
+    {
+      href: "/",
+      label: t("nav.home"),
+      shortLabel: t("nav.home"),
+      icon: "home",
+      match: (p: string) => p === "/",
+    },
+    {
+      href: "/how-it-works",
+      label: t("nav.howItWorks"),
+      shortLabel: t("nav.howShort"),
+      icon: "help",
+      match: (p: string) => p === "/how-it-works" || p.startsWith("/how-it-works/"),
+    },
+    {
+      href: "/plan",
+      label: t("nav.plan"),
+      shortLabel: t("nav.plan"),
+      icon: "edit_calendar",
+      match: (p: string) => p === "/plan" || p.startsWith("/plan/"),
+    },
+  ] as const;
 
   if (bare) {
     return (
@@ -73,31 +83,32 @@ export function VibeShell({
           href="/"
           className="font-headline text-xl font-black tracking-tighter text-on-surface md:text-2xl"
         >
-          VibeBox
+          Unmap
         </Link>
         <nav className="hidden items-center gap-7 md:flex" aria-label="Primary">
-          {TOP_NAV.map(({ href, label, match }) => (
+          {topNav.map(({ href, label, match }) => (
             <DesktopNavLink key={href} href={href} label={label} active={match(pathname)} />
           ))}
           <span
             className="font-headline text-sm font-medium text-on-surface-variant/45"
-            title="Available after you finish Design plan and your trip is created."
+            title={t("nav.journeyHint")}
           >
-            Journey
+            {t("nav.journey")}
           </span>
         </nav>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 md:gap-3">
+          <LanguageToggle />
           {!isLoaded ? (
             <span className="h-9 w-9 rounded-full bg-surface-container" aria-hidden />
           ) : isSignedIn ? (
-            <UserButton />
+            <UserAccountMenu />
           ) : (
             <SignInButton mode="modal">
               <button
                 type="button"
                 className="rounded-full bg-secondary px-4 py-2 text-sm font-bold text-white hover:bg-secondary/90"
               >
-                Sign in
+                {t("shell.signIn")}
               </button>
             </SignInButton>
           )}
@@ -108,7 +119,7 @@ export function VibeShell({
         className="fixed bottom-0 left-0 z-50 flex w-full justify-around rounded-t-xl border-t border-outline-variant/10 bg-white/80 px-3 pt-3 pb-6 backdrop-blur-xl md:hidden"
         aria-label="Primary"
       >
-        {TOP_NAV.map(({ href, shortLabel, icon, match }) => {
+        {topNav.map(({ href, shortLabel, icon, match }) => {
           const active = match(pathname);
           return (
             <Link

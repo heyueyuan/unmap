@@ -1,6 +1,6 @@
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
+import { UserAccountMenu } from "@/components/layout/UserAccountMenu";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -10,8 +10,9 @@ import type { GenericId } from "convex/values";
 import { api } from "@/convex/_generated/api";
 import { VibeShell } from "@/components/layout/VibeShell";
 import type { VibeId } from "@/convex/vibes/catalog";
-import { VIBE_UI } from "@/convex/vibes/catalog";
 import { DEMO_REVEAL_EXPERIENCE } from "@/convex/demoReveal";
+import { LanguageToggle } from "@/components/layout/LanguageToggle";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 
 const US_STATE_ABBR: Record<string, string> = {
   Alabama: "AL",
@@ -86,13 +87,8 @@ function guideIcon(kind: string) {
   return "local_mall";
 }
 
-function guideBadgeLabel(kind: string) {
-  if (kind === "explore") return "Morning sights";
-  if (kind === "restaurant") return "Southern dining";
-  return "Curated shopping";
-}
-
 export default function JourneyRevealPage() {
+  const { t, locale } = useI18n();
   const params = useParams();
   const searchParams = useSearchParams();
   const tripId = params.tripId as string;
@@ -120,7 +116,7 @@ export default function JourneyRevealPage() {
     return (
       <VibeShell bare>
         <main className="mx-auto max-w-7xl px-4 pt-28 pb-32 md:px-8">
-          <p className="text-on-surface-variant">Loading journey…</p>
+          <p className="text-on-surface-variant">{t("journey.loading")}</p>
         </main>
       </VibeShell>
     );
@@ -131,15 +127,15 @@ export default function JourneyRevealPage() {
       <VibeShell bare>
         <main className="mx-auto max-w-2xl px-5 pt-28 pb-32">
           <p className="text-on-surface-variant">
-            This journey isn&apos;t unlocked yet — check back after reveal, open{" "}
+            {t("journey.locked")}
             <Link href={`/mystery/${tripId}?preview=1`} className="font-semibold text-secondary underline">
-              layout preview
-            </Link>{" "}
-            from your mystery page, or return to your{" "}
-            <Link href="/plan" className="font-semibold text-secondary underline">
-              plan
+              {t("journey.layoutPreview")}
             </Link>
-            .
+            {t("journey.lockedMid")}
+            <Link href="/plan" className="font-semibold text-secondary underline">
+              {t("journey.plan")}
+            </Link>
+            {t("journey.lockedEnd")}
           </p>
         </main>
       </VibeShell>
@@ -157,28 +153,66 @@ export default function JourneyRevealPage() {
       <VibeShell bare>
         <main className="mx-auto max-w-2xl px-5 pt-28 pb-32">
           <h1 className="font-headline text-3xl font-black text-on-surface">
-            {("destinationDisplayName" in trip ? trip.destinationDisplayName : undefined) ?? "Your destination"}
+            {("destinationDisplayName" in trip ? trip.destinationDisplayName : undefined) ?? t("journey.generating")}
           </h1>
           <p className="mt-4 text-on-surface-variant">
-            Full editorial deck is still generating for this trip. Open{" "}
+            {t("journey.genBody")}
             <Link href={`/mystery/${tripId}`} className="font-semibold text-secondary underline">
-              mystery preview
-            </Link>{" "}
-            for itinerary text.
+              {t("journey.mysteryPrev")}
+            </Link>
+            {t("journey.genBodyEnd")}
           </p>
         </main>
       </VibeShell>
     );
   }
 
-  const vibeMeta = VIBE_UI[trip.vibe as VibeId];
+  const vibeTitle = t(`vibes.${trip.vibe as VibeId}.title`);
+  const vibeSubtitle = t(`vibes.${trip.vibe as VibeId}.subtitle`);
   const stateAbbr = abbrevState(rx.stateOrRegion);
   const hotelThumb =
-    rx.guide.find((g) => g.kind === "shopping")?.imageUrl ?? rx.guide[0]?.imageUrl ?? rx.heroImageUrlSecondary;
+    rx.guide.find((g: { kind: string; imageUrl: string }) => g.kind === "shopping")?.imageUrl ??
+    rx.guide[0]?.imageUrl ??
+    rx.heroImageUrlSecondary;
+
+  const duffelBook =
+    trip && "duffelBooking" in trip && trip.duffelBooking && trip.duffelBooking.slices.length > 0
+      ? trip.duffelBooking
+      : undefined;
+  const outSlice = duffelBook?.slices[0];
+  const outSeg = outSlice?.segments?.[0];
+  const ticketAirline = duffelBook?.airlineName ?? rx.ticket.airline;
+  const ticketFlightCode = duffelBook?.flightCode ?? rx.ticket.flightCode;
+  const originAirportCode = outSeg?.originIata ?? outSlice?.originIata ?? rx.ticket.originAirport;
+  const destAirportCode = outSlice?.destinationIata ?? rx.ticket.destAirport;
+  const flightMetaRows = duffelBook?.bookingReference
+    ? ([
+        [t("journey.bookingRef"), duffelBook.bookingReference],
+        [t("journey.gate"), "—"],
+        [t("journey.seat"), "—"],
+        [
+          t("journey.fare"),
+          duffelBook.totalAmount
+            ? `${duffelBook.totalCurrency ?? ""} ${duffelBook.totalAmount}`.trim()
+            : "—",
+        ],
+      ] as const)
+    : ([
+        [t("journey.gate"), rx.ticket.gate],
+        [t("journey.seat"), rx.ticket.seat],
+        [t("journey.boarding"), rx.ticket.boarding],
+        [t("journey.zone"), rx.ticket.zone],
+      ] as const);
+
+  const guideBadgeLabel = (kind: string) => {
+    if (kind === "explore") return t("journey.badgeExplore");
+    if (kind === "restaurant") return t("journey.badgeFood");
+    return t("journey.badgeShop");
+  };
 
   const weatherSummary = trip.fuzzyPlan?.weatherSummary;
   const outfitHint = trip.fuzzyPlan?.outfitHints;
-  const weatherTitle = `${rx.cityName} forecast`;
+  const weatherTitle = `${rx.cityName}${t("journey.forecastSuffix")}`;
 
   return (
     <VibeShell bare>
@@ -188,29 +222,30 @@ export default function JourneyRevealPage() {
             <Link
               href={`/mystery/${tripId}`}
               className="text-slate-500 transition-transform hover:scale-105"
-              aria-label="Back"
+              aria-label={t("journey.back")}
             >
               <span className="material-symbols-outlined">arrow_back</span>
             </Link>
             <Link href="/" className="font-headline text-2xl font-black tracking-tighter text-slate-900">
-              VibeBox
+              Unmap
             </Link>
           </div>
           <div className="flex items-center gap-6">
             <nav className="hidden items-center gap-8 font-headline text-sm font-bold uppercase tracking-widest md:flex">
-              <span className="border-b-2 border-secondary text-secondary">Journey</span>
+              <span className="border-b-2 border-secondary text-secondary">{t("nav.journey")}</span>
               <Link href={`/mystery/${tripId}`} className="text-on-surface-variant transition-colors hover:text-on-surface">
-                Documents
+                {t("journey.documents")}
               </Link>
               <Link href="/" className="text-on-surface-variant transition-colors hover:text-on-surface">
-                Community
+                {t("journey.community")}
               </Link>
             </nav>
-            <div className="flex items-center gap-4 border-l border-outline-variant pl-6">
+            <div className="flex items-center gap-2 border-l border-outline-variant pl-4 md:gap-4 md:pl-6">
+              <LanguageToggle />
               <span className="material-symbols-outlined cursor-pointer text-slate-900 transition-transform hover:scale-105">
                 notifications
               </span>
-              <UserButton />
+              <UserAccountMenu />
             </div>
           </div>
         </div>
@@ -221,8 +256,7 @@ export default function JourneyRevealPage() {
       >
         {layoutPreview && !trip.unveiled ? (
           <div className="mb-10 rounded-xl border border-amber-200/90 bg-amber-50 px-4 py-3 text-center text-sm text-amber-950 md:text-left">
-            <span className="font-semibold">Layout preview.</span> Sample destination and schedule — your real journey
-            replaces this after reveal. Weather on the right uses your trip&apos;s fuzzy plan when available.
+            {t("journey.previewBanner")}
           </div>
         ) : null}
 
@@ -241,19 +275,19 @@ export default function JourneyRevealPage() {
               <div className="hero-gradient-journey absolute inset-0" />
               <div className="absolute inset-0 flex flex-col justify-end px-6 pb-12 pt-24 md:px-12 md:pb-16 lg:px-16">
                 <p className="mb-4 font-headline text-sm font-bold uppercase tracking-[0.25em] text-white/85">
-                  Your next chapter
+                  {t("journey.nextChapter")}
                 </p>
                 <h1 className="mb-8 font-headline text-5xl font-black leading-[0.82] tracking-tighter text-white drop-shadow-2xl md:text-7xl lg:text-8xl">
                   {rx.cityName}, <br />
                   <span className="text-secondary-container italic">{stateAbbr}</span>
                 </h1>
                 <div className="flex flex-wrap gap-3">
-                  {rx.tags.map((t) => (
+                  {rx.tags.map((tag: string) => (
                     <span
-                      key={t}
+                      key={tag}
                       className="rounded-full border border-white/25 bg-white/15 px-6 py-2.5 font-headline text-xs font-bold uppercase tracking-widest text-white backdrop-blur-md"
                     >
-                      {t}
+                      {tag}
                     </span>
                   ))}
                 </div>
@@ -267,17 +301,24 @@ export default function JourneyRevealPage() {
                   <div className="grow p-8 md:p-10 lg:pr-16">
                     <div className="mb-10 flex flex-wrap items-start justify-between gap-6">
                       <div>
-                        <p className="font-headline text-[10px] uppercase tracking-[0.2em] text-white/50">Airline</p>
-                        <p className="font-headline text-xl font-bold">{rx.ticket.airline}</p>
+                        <p className="font-headline text-[10px] uppercase tracking-[0.2em] text-white/50">{t("journey.airline")}</p>
+                        <p className="font-headline text-xl font-bold">
+                          {ticketAirline}
+                          {duffelBook?.sandbox ? (
+                            <span className="ml-2 align-middle rounded-md bg-white/15 px-2 py-0.5 font-headline text-[9px] font-bold uppercase tracking-wide text-white/90">
+                              {t("journey.duffelSandbox")}
+                            </span>
+                          ) : null}
+                        </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-headline text-[10px] uppercase tracking-[0.2em] text-white/50">Flight</p>
-                        <p className="font-headline text-xl font-bold text-secondary-container">{rx.ticket.flightCode}</p>
+                        <p className="font-headline text-[10px] uppercase tracking-[0.2em] text-white/50">{t("journey.flight")}</p>
+                        <p className="font-headline text-xl font-bold text-secondary-container">{ticketFlightCode}</p>
                       </div>
                     </div>
                     <div className="mb-10 flex items-center justify-between gap-4">
                       <div className="text-center">
-                        <h2 className="font-headline text-5xl font-black tracking-tighter md:text-6xl">{rx.ticket.originAirport}</h2>
+                        <h2 className="font-headline text-5xl font-black tracking-tighter md:text-6xl">{originAirportCode}</h2>
                         <p className="font-headline text-xs uppercase tracking-widest text-white/45">{rx.ticket.originCity}</p>
                       </div>
                       <div className="relative flex min-w-0 flex-1 items-center px-4 md:px-10">
@@ -290,25 +331,32 @@ export default function JourneyRevealPage() {
                         </span>
                       </div>
                       <div className="text-center">
-                        <h2 className="font-headline text-5xl font-black tracking-tighter md:text-6xl">{rx.ticket.destAirport}</h2>
+                        <h2 className="font-headline text-5xl font-black tracking-tighter md:text-6xl">{destAirportCode}</h2>
                         <p className="font-headline text-xs uppercase tracking-widest text-white/45">{rx.ticket.destCity}</p>
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-                      {(
-                        [
-                          ["Gate", rx.ticket.gate],
-                          ["Seat", rx.ticket.seat],
-                          ["Boarding", rx.ticket.boarding],
-                          ["Zone", rx.ticket.zone],
-                        ] as const
-                      ).map(([k, v]) => (
+                      {flightMetaRows.map(([k, v]) => (
                         <div key={k}>
                           <p className="font-headline text-[10px] uppercase tracking-[0.2em] text-white/50">{k}</p>
                           <p className="font-headline text-lg font-bold">{v}</p>
                         </div>
                       ))}
                     </div>
+                    {outSeg?.departureAt && outSeg?.arrivalAt ? (
+                      <p className="mt-4 font-headline text-xs text-white/55">
+                        {t("journey.outboundTimes")}
+                        {new Date(outSeg.departureAt).toLocaleString(locale === "zh" ? "zh-CN" : undefined, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                        {t("journey.outboundMid")}
+                        {new Date(outSeg.arrivalAt).toLocaleString(locale === "zh" ? "zh-CN" : undefined, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex flex-col items-center justify-center gap-4 border-t border-white/10 bg-secondary-container p-8 text-on-secondary-container md:w-[34%] md:border-t-0 md:border-l md:border-white/10">
                     <div className="rounded-2xl bg-white p-5 shadow-inner">
@@ -316,7 +364,7 @@ export default function JourneyRevealPage() {
                         QR
                       </div>
                     </div>
-                    <p className="text-center font-headline text-xs font-black uppercase tracking-widest">Scan to board</p>
+                    <p className="text-center font-headline text-xs font-black uppercase tracking-widest">{t("journey.scanBoard")}</p>
                   </div>
                 </div>
               </div>
@@ -325,7 +373,7 @@ export default function JourneyRevealPage() {
                 <div className="flex grow flex-col justify-between rounded-xl bg-surface-container-low p-8">
                   <div>
                     <span className="mb-4 inline-block rounded-full bg-secondary/10 px-4 py-1 font-headline text-[10px] font-bold uppercase tracking-widest text-secondary">
-                      Stay
+                      {t("journey.stay")}
                     </span>
                     <h3 className="mb-2 font-headline text-2xl font-black tracking-tight text-on-surface">{rx.hotelName}</h3>
                     <p className="text-sm leading-relaxed text-on-surface-variant">{rx.hotelDescription}</p>
@@ -345,7 +393,7 @@ export default function JourneyRevealPage() {
                     type="button"
                     className="absolute bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full bg-white px-8 py-3 font-headline text-[10px] font-bold uppercase tracking-widest text-on-surface shadow-xl transition hover:scale-105"
                   >
-                    Open maps
+                    {t("journey.openMaps")}
                   </button>
                 </div>
               </div>
@@ -355,11 +403,12 @@ export default function JourneyRevealPage() {
               <div className="mb-10 flex flex-col justify-end gap-6 md:flex-row md:items-end md:justify-between">
                 <div>
                   <h2 className="mb-2 font-headline text-4xl font-black tracking-tight text-on-surface md:text-5xl">
-                    The Vibe Guide <span className="text-secondary/35">/ 01</span>
+                    {t("journey.vibeGuide")}
+                    <span className="text-secondary/35">{t("journey.vibeGuideSub")}</span>
                   </h2>
                   <p className="max-w-xl text-on-surface-variant">
-                    Curated for your trip — tuned to{" "}
-                    <span className="font-bold italic text-secondary">{vibeMeta.title}</span>.
+                    {t("journey.curatedFor")}
+                    <span className="font-bold italic text-secondary">{vibeTitle}</span>.
                   </p>
                 </div>
                 <button
@@ -370,11 +419,11 @@ export default function JourneyRevealPage() {
                   }}
                   className="shrink-0 rounded-full bg-primary px-8 py-4 font-headline text-xs font-bold uppercase tracking-widest text-on-primary shadow-lg transition hover:bg-secondary"
                 >
-                  View full schedule
+                  {t("journey.viewSchedule")}
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8">
-                {rx.guide.map((g) => (
+                {rx.guide.map((g: (typeof rx.guide)[number]) => (
                   <article
                     key={g.title}
                     className="group flex h-full flex-col overflow-hidden rounded-xl border border-surface-container bg-white shadow-sm transition-shadow duration-500 hover:shadow-2xl"
@@ -412,7 +461,7 @@ export default function JourneyRevealPage() {
                           </span>
                         </div>
                         <p className="text-xs italic leading-relaxed text-on-surface-variant">
-                          Fits your {vibeMeta.title.toLowerCase()} energy — {g.body.slice(0, 90)}
+                          Fits your {vibeTitle.toLowerCase()} energy — {g.body.slice(0, 90)}
                           {g.body.length > 90 ? "…" : ""}
                         </p>
                       </div>
@@ -546,7 +595,7 @@ export default function JourneyRevealPage() {
               </div>
 
               {/* Guide items */}
-              {rx.guide.map((g, i) => {
+              {rx.guide.map((g: (typeof rx.guide)[number], i: number) => {
                 const time = GUIDE_TIMES[i % GUIDE_TIMES.length];
                 const dotClass =
                   g.kind === "restaurant"
@@ -692,7 +741,7 @@ export default function JourneyRevealPage() {
               <p className="text-xs font-medium leading-relaxed text-on-surface-variant">
                 {outfitHint ||
                   weatherSummary ||
-                  `Dress for ${vibeMeta.subtitle.toLowerCase()} — layers work well in changing light.`}
+                  `Dress for ${vibeSubtitle.toLowerCase()} — layers work well in changing light.`}
               </p>
             </div>
           </aside>

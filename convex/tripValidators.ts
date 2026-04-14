@@ -1,5 +1,15 @@
 import { v } from "convex/values";
 
+/** First-pass AI proposal before Duffel / planTrip (user must confirm by creating trip). */
+export const briefPlanValidator = v.object({
+  trip_title: v.string(),
+  trip_rationale: v.string(),
+  destination_iata: v.string(),
+  destination_city: v.string(),
+  destination_country: v.string(),
+  highlights: v.array(v.string()),
+});
+
 export const geminiTeaserValidator = v.object({
   vibe_confirmation: v.string(),
   weather_hint: v.string(),
@@ -55,4 +65,36 @@ export const revealExperienceValidator = v.object({
       imageUrl: v.string(),
     }),
   ),
+});
+
+/** Stored after a successful Duffel instant order (sandbox balance). */
+export const duffelSegmentSnapshotValidator = v.object({
+  originIata: v.string(),
+  destinationIata: v.string(),
+  departureAt: v.optional(v.string()),
+  arrivalAt: v.optional(v.string()),
+  marketingCarrierName: v.optional(v.string()),
+  marketingCarrierIata: v.optional(v.string()),
+  flightNumber: v.optional(v.string()),
+});
+
+export const duffelSliceSnapshotValidator = v.object({
+  originIata: v.string(),
+  destinationIata: v.string(),
+  departureAt: v.optional(v.string()),
+  arrivalAt: v.optional(v.string()),
+  duration: v.optional(v.string()),
+  segments: v.array(duffelSegmentSnapshotValidator),
+});
+
+export const duffelBookingValidator = v.object({
+  orderId: v.string(),
+  bookingReference: v.optional(v.string()),
+  airlineName: v.optional(v.string()),
+  flightCode: v.optional(v.string()),
+  totalAmount: v.optional(v.string()),
+  totalCurrency: v.optional(v.string()),
+  sandbox: v.boolean(),
+  offerId: v.optional(v.string()),
+  slices: v.array(duffelSliceSnapshotValidator),
 });

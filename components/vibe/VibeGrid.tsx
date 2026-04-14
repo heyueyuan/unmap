@@ -1,7 +1,10 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import type { VibeId } from "@/convex/vibes/catalog";
 import { VIBE_UI } from "@/convex/vibes/catalog";
+import { useI18n } from "@/lib/i18n/I18nProvider";
 
 const ORDER: { id: VibeId; span: string }[] = [
   { id: "escape_grid", span: "md:col-span-7" },
@@ -11,6 +14,8 @@ const ORDER: { id: VibeId; span: string }[] = [
 ];
 
 export function VibeGrid() {
+  const { t } = useI18n();
+
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:gap-7">
       {ORDER.map(({ id, span }) => {
@@ -44,16 +49,16 @@ export function VibeGrid() {
             />
             <div className="absolute bottom-0 left-0 z-20 p-6 md:p-7">
               <h3 className="font-[family-name:var(--font-lexend)] text-2xl font-black tracking-tight text-white md:text-3xl">
-                {v.title}
+                {t(`vibes.${id}.title`)}
               </h3>
               <p className="mt-1.5 max-w-sm text-sm font-medium leading-relaxed text-white/85 md:text-[0.95rem]">
-                {v.description}
+                {t(`vibes.${id}.description`)}
               </p>
               <p className="mt-2 text-[0.7rem] font-semibold uppercase tracking-wider text-white/60 md:text-xs">
-                {v.subtitle}
+                {t(`vibes.${id}.subtitle`)}
               </p>
               <div className="mt-4 flex items-center gap-2 text-sm font-bold text-white transition-transform group-hover:translate-x-2 md:mt-5">
-                <span>Continue</span>
+                <span>{t("vibeGrid.continue")}</span>
                 <span className="material-symbols-outlined text-lg">arrow_forward</span>
               </div>
             </div>
